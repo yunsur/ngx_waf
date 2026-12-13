@@ -1,0 +1,74 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      debian_version:
+        description: "Debian Version (e.g., 12)"
+        required: true
+        type: choice
+        options:
+          - "12"
+          - "13"
+          - "14"
+        default: "12"
+      nginx_version:
+        description: "Nginx Version (e.g., 1.30.9)"
+        required: true
+        type: string
+      module_version:
+        description: 'Ngx Waf Version (e.g., 10.1.2)'
+        required: true
+        type: string
+        default: "10.1.2"
+      cjson_version:
+        description: 'cJSON Version (e.g., 1.7.19)'
+        required: true
+        type: string
+        default: "1.7.19"
+      uthash_version:
+        description: 'uthash Version (e.g., 2.4.0)'
+        required: true
+        type: string
+        default: "2.4.0"
+
+jobs:
+  build:
+    name: Build Nginx Module
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker Image
+        run: |
+          docker buildx build \
+            --file docker/Dockerfile \
+            --platform linux/amd64,linux/arm64 \
+            --tag nginx-module-builder:multiarch \
+            --build-arg DEBIAN_VERSION=${{ inputs.debian_version }} \
+            --build-arg NGINX_VERSION=${{ inputs.nginx_version }} \
+            --build-arg NGX_WAF_VER=${{ inputs.module_version }} \
+            --build-arg LIB_CJSON_VER=${{ inputs.cjson_version }} \
+            --build-arg LIB_UTHASH_VER=${{ inputs.uthash_version }} \
+            --output type=local,dest=./output \
+            .
+
+      - name: Flatten .deb Files
+        run: |
+          mkdir -p ./debs
+          find ./output -type f -name "*.deb" -exec cp {} ./debs/ \;
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "v${{ inputs.module_version }}-nginx-${{ inputs.nginx_version }}"
+          name: "Release v${{ inputs.module_version }} (nginx-${{ inputs.nginx_version }})"
+          body: "Release v${{ inputs.module_version }} for nginx-${{ inputs.nginx_version }}"
+          files: ./debs/*.deb
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
